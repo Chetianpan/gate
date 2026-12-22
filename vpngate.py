@@ -51,7 +51,28 @@ DEFAULT_VPNGATE_API = "http://www.vpngate.net/api/iphone/"
 DEFAULT_VPNGATE_MIRROR = (
     "https://raw.githubusercontent.com/fdciabdul/Vpngate-Scraper-API/main/json/data.json"
 )
-DEFAULT_OPTIMAL_API = "https://cleanip.io/api/cf-best-ip?format=txt&port=2083"
+# 多源优选 API：电信 / 联通 / 移动分线路 + CleanIP 通用池。
+# API 返回值由 fetch_optimal_endpoints() 统一解析，失效源会自动跳过。
+DEFAULT_OPTIMAL_API = ",".join((
+    "https://cf.090227.xyz/ct?ips=6&port=443",
+    "https://cf.090227.xyz/cu?port=443",
+    "https://cf.090227.xyz/cmcc?ips=8&port=443",
+    "https://cleanip.io/api/cf-best-ip?format=txt&port=443",
+    "https://cleanip.io/api/cf-best-ip?format=txt&port=2083",
+))
+
+# Cloudflare 优选入口域名池（域名会与 API 动态获取的 IP:端口 合并去重）。
+# 这些是公开第三方维护的优选域名，不代表每个网络/运营商当前都能低延迟访问。
+DEFAULT_EDGE_HOSTS = (
+    "cf.090227.xyz:443",
+    "ct.090227.xyz:443",
+    "cu.090227.xyz:443",
+    "cmcc.090227.xyz:443",
+    "bestcf.030101.xyz:443",
+    "cf.877774.xyz:443",
+    "cloudflare.182682.xyz:443",
+    "yg1.ygkkk.dpdns.org:443",
+)
 
 # 占位符检测：命中任意一个就认为用户还没配置
 PLACEHOLDER_MARKERS = ("你的", "YOUR_", "YOUR-", "example.com", "yourdomain")
