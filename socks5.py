@@ -42,20 +42,25 @@ def parse_endpoints(text: str) -> list[str]:
 
 
 def fetch_sources(session: requests.Session, urls: list[str]) -> list[str]:
-    endpoints: list[str] = []
-    seen: set[str] = set()
+    source_lists: list[list[str]] = []
     for url in urls:
         try:
             response = session.get(url, timeout=15)
             response.raise_for_status()
             items = parse_endpoints(response.text)
-            for item in items:
-                if item not in seen:
-                    seen.add(item)
-                    endpoints.append(item)
+            source_lists.append(items)
             print(f"[SOCKS5] 来源 {url}：获取 {len(items)} 个")
         except requests.RequestException as exc:
             print(f"[SOCKS5] 来源不可用 {url}：{exc}")
+
+    # 轮流取各来源的节点，避免检测上限被第一个大型列表独占。
+    endpoints: list[str] = []
+    seen: set[str] = set()
+    for index in range(max((len(items) for items in source_lists), default=0)):
+        for items in source_lists:
+            if index < len(items) and items[index] not in seen:
+                seen.add(items[index])
+                endpoints.append(items[index])
     return endpoints
 
 
