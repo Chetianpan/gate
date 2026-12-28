@@ -87,26 +87,47 @@ def check_one(endpoint: str, timeout: float) -> dict:
         result["error"] = f"{type(exc).__name__}: {exc}"[:240]
         return result
 
-    # 使用本机直连查询出口 IP 的 ASN/网络属性，避免依赖代理本身访问 IP 数据库。
-    try:
-        info = requests.get(
-            f"http://ip-api.com/json/{result['exit_ip']}?fields=status,country,countryCode,isp,org,proxy,hosting,mobile",
-            timeout=8, headers={"User-Agent": "gate-socks5-check/1.0"},
-        ).json()
-        if info.get("status") == "success":
-            result.update({
-                "country": info.get("country"),
-                "country_code": info.get("countryCode"),
-                "isp": info.get("isp") or info.get("org"),
-            })
-            if info.get("proxy") or info.get("hosting"):
-                result["network_type"] = "datacenter_or_proxy"
-            elif info.get("isp"):
-                # 仅是 IP 数据库推断，不能证明是家庭宽带。
-                result["network_type"] = "isp_or_residential_estimate"
-    except Exception as exc:  # 元数据失败不影响可用性判断
-        result["metadata_error"] = f"{type(exc).__name__}: {exc}"[:160]
     return result
+
+
+
+def enrich_network_metadata(results: list[dict]) -> None:
+    """批量查询出口 IP 属性，避免逐个请求触发免费 API 速率限制。"""
+    alive = [item for item in results if item.get("success") and item.get("exit_ip")]
+    unique_ips = list(dict.fromkeys(item["exit_ip"] for item in alive))
+    metadata: dict[str, dict] = {}
+    fields = "status,country,countryCode,isp,org,proxy,hosting,mobile"
+    for offset in range(0, len(unique_ips), 100):
+        batch = unique_ips[offset:offset + 100]
+        try:
+            response = requests.post(
+                f"http://ip-api.com/batch?fields={fields}",
+                json=batch, timeout=20,
+                headers={"User-Agent": "gate-socks5-check/1.0"},
+            )
+            response.raise_for_status()
+            payload = response.json()
+            if isinstance(payload, list):
+                for ip, info in zip(batch, payload):
+                    if isinstance(info, dict) and info.get("status") == "success":
+                        metadata[ip] = info
+        except Exception as exc:  # 元数据失败不影响 SOCKS5 可用性判断
+            print(f"[SOCKS5] 出口属性批量查询失败：{type(exc).__name__}: {exc}")
+
+    for item in alive:
+        info = metadata.get(item["exit_ip"])
+        if not info:
+            continue
+        item.update({
+            "country": info.get("country"),
+            "country_code": info.get("countryCode"),
+            "isp": info.get("isp") or info.get("org"),
+        })
+        if info.get("proxy") or info.get("hosting"):
+            item["network_type"] = "datacenter_or_proxy"
+        elif info.get("isp"):
+            # 仅是 IP 数据库推断，不能证明是家庭宽带。
+            item["network_type"] = "isp_or_residential_estimate"
 
 
 def main() -> None:
