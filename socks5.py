@@ -148,6 +148,7 @@ def main() -> None:
         for future in concurrent.futures.as_completed(futures):
             results.append(future.result())
 
+    enrich_network_metadata(results)
     alive = sorted(
         (item for item in results if item.get("success")),
         key=lambda item: (item.get("latency_ms") is None, item.get("latency_ms") or 0),
