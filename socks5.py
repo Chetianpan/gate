@@ -9,7 +9,6 @@ import os
 import re
 import time
 from datetime import datetime, timezone
-from urllib.parse import urlsplit
 
 import requests
 
@@ -25,14 +24,15 @@ def parse_endpoints(text: str) -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
     for match in ENDPOINT_RE.finditer(text):
-        host = match.group(1).strip("[]")
+        host = match.group(1)
+        clean_host = host.strip("[]")
         port = int(match.group(2))
         if not 1 <= port <= 65535:
             continue
         try:
-            ipaddress.ip_address(host)
+            ipaddress.ip_address(clean_host)
         except ValueError:
-            if not re.fullmatch(r"(?=.{1,253}$)[a-zA-Z0-9.-]+", host):
+            if not re.fullmatch(r"(?=.{1,253}$)[a-zA-Z0-9.-]+", clean_host):
                 continue
         endpoint = f"{host}:{port}"
         if endpoint not in seen:
