@@ -12,6 +12,7 @@
 - Cloudflare Worker 检测真实出口 IP、ASN、机房/住宅属性、延迟
 - 检测结果自动按国家/地区归类，住宅出口优先
 - 同时产出仪表盘（`index.html`）、结构化数据（`data.json`）、订阅文件（`nodes.txt`）
+- 独立抓取并检测公开 SOCKS5 代理，生成 `socks5.txt`、`socks5-isp-estimate.txt` 和 `socks5.json`
 - 源站失败自动回退镜像；检测整体失败时**拒绝发布**，不会用空结果覆盖你上一份订阅
 - 所有配置走环境变量 / GitHub Secret，不写死域名
 
@@ -41,6 +42,8 @@ GitHub Actions (手动或 cron)
 4. 打开 `Actions → VPN Gate Node Check → Run workflow`，跑完即可访问：
    - 订阅：`https://<你的用户名>.github.io/<仓库名>/nodes.txt`
    - 仪表盘：`https://<你的用户名>.github.io/<仓库名>/`
+   - SOCKS5 可用清单：`https://<你的用户名>.github.io/<仓库名>/socks5.txt`
+   - ISP/住宅属性估算清单：`https://<你的用户名>.github.io/<仓库名>/socks5-isp-estimate.txt`
 5. 把订阅地址填入 edgetunnel 后台的「自定义优选 IP / 订阅」中。
 
 ## 自动更新（可选）
@@ -79,6 +82,10 @@ on:
 | `PUBLIC_DIR` | `./public` | 产物目录 |
 | `VPNGATE_API` / `VPNGATE_MIRROR` | 官方 API / 内置镜像 | 数据源，一般不用改 |
 | `NODES_URL` | 自动推导 | 仅用于日志展示；默认按 `GITHUB_REPOSITORY` 推导 |
+| `SOCKS5_SOURCES` | 内置 3 个公开源 | 逗号分隔的 SOCKS5 文本源 URL |
+| `SOCKS5_CONCURRENCY` | `40` | SOCKS5 并发检测数，最大 100 |
+| `SOCKS5_TIMEOUT` | `10` | 单个 SOCKS5 连通性检测超时（秒） |
+| `SOCKS5_MAX_CHECK` | `300` | 最多检测候选数，`0` 表示全部 |
 
 ## 产物说明
 
@@ -93,6 +100,14 @@ on:
 - 备注中的 `#`、`$` 会被剔除，避免破坏行格式
 - 每个国家/地区有数量上限（见上表），避免订阅过大
 - 同一链接不会重复出现
+
+### SOCKS5 文件
+
+- `socks5.txt`：通过 HTTPS 出口测试的 SOCKS5 地址，格式为 `socks5://IP:端口`。
+- `socks5-isp-estimate.txt`：IP 数据库未标记为代理/机房的地址，仅为 ISP/住宅属性估算，不保证是真正家庭宽带。
+- `socks5.json`：检测时间、来源、出口 IP、国家、运营商和延迟等详情。
+
+**安全提醒：**公开 SOCKS5 代理由第三方控制，可能记录流量、注入内容或窃取账号信息。不要用于登录、支付或传输敏感数据；连通性和 ISP 估算不代表可信或真实住宅代理。
 
 ### `data.json`（schema_version = 1）
 
