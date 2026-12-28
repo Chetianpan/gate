@@ -71,6 +71,13 @@ jobs:
           MIN_SUCCESS_RATIO: '0'
         run: python vpngate.py
 
+      - name: Run SOCKS5 proxy collection and check
+        env:
+          SOCKS5_CONCURRENCY: '40'
+          SOCKS5_TIMEOUT: '10'
+          SOCKS5_MAX_CHECK: '300'
+        run: python socks5.py
+
       - name: Ensure GitHub Pages is enabled
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
