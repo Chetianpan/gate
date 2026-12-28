@@ -65,30 +65,83 @@ def fetch_sources(session: requests.Session, urls: list[str]) -> list[str]:
 
 
 def check_one(endpoint: str, timeout: float) -> dict:
+    """验证 SOCKS5 握手、远程 DNS、TLS 和真实 HTTPS 出口，而非只测端口。"""
     host, port = endpoint.rsplit(":", 1)
     proxy = f"socks5h://{host}:{port}"
-    proxies = {"http": proxy, "https": proxy}
-    result = {"endpoint": endpoint, "success": False, "exit_ip": None,
-              "country": None, "country_code": None, "isp": None,
-              "network_type": "unknown", "latency_ms": None}
+    result = {
+        "endpoint": endpoint,
+        "success": False,
+        "exit_ip": None,
+        "country": None,
+        "country_code": None,
+        "isp": None,
+        "network_type": "unknown",
+        "latency_ms": None,
+        "https_checks": {},
+    }
     started = time.monotonic()
+
+    # 每个节点使用独立 Session，并禁用运行器自身的 HTTP_PROXY 等环境变量，
+    # 确保请求确实经过待测 SOCKS5，而不是误走 GitHub Runner 的环境代理。
+    session = requests.Session()
+    session.trust_env = False
+    session.proxies.update({"http": proxy, "https": proxy})
+    session.headers.update({"User-Agent": "gate-socks5-check/2.0"})
+
     try:
-        response = requests.get(
-            "https://api.ipify.org?format=json", proxies=proxies,
-            timeout=timeout, headers={"User-Agent": "gate-socks5-check/1.0"},
+        # 首先必须经 SOCKS5 完成远程 DNS、TCP 连接、TLS 握手和 HTTPS 请求，
+        # 并从响应中取得可验证的出口 IP。
+        response = session.get(
+            "https://api.ipify.org?format=json",
+            timeout=timeout,
+            allow_redirects=True,
         )
         response.raise_for_status()
         exit_ip = response.json().get("ip")
         ipaddress.ip_address(exit_ip)
-        result["success"] = True
         result["exit_ip"] = exit_ip
+        result["https_checks"]["ipify"] = {
+            "ok": True,
+            "status": response.status_code,
+        }
+    except Exception as exc:
+        result["https_checks"]["ipify"] = {
+            "ok": False,
+            "error": f"{type(exc).__name__}: {exc}"[:180],
+        }
+        result["error"] = "SOCKS5 未能完成出口 IP 的 HTTPS 验证"
         result["latency_ms"] = round((time.monotonic() - started) * 1000, 1)
-    except Exception as exc:  # 单个公共代理失败不影响整轮检测
-        result["error"] = f"{type(exc).__name__}: {exc}"[:240]
+        session.close()
         return result
 
-    return result
+    # 再用两个独立站点验证一般 HTTPS 访问能力。至少一个成功才列为可用；
+    # 避免单一检测站点故障造成误杀，同时过滤只能访问单一 IP 查询站的代理。
+    targets = {
+        "cloudflare": ("https://www.cloudflare.com/cdn-cgi/trace", {200}),
+        "google": ("https://www.google.com/generate_204", {200, 204}),
+    }
+    secondary_ok = False
+    for name, (url, accepted_statuses) in targets.items():
+        try:
+            check = session.get(url, timeout=timeout, allow_redirects=True)
+            ok = check.status_code in accepted_statuses
+            result["https_checks"][name] = {
+                "ok": ok,
+                "status": check.status_code,
+            }
+            secondary_ok = secondary_ok or ok
+        except Exception as exc:
+            result["https_checks"][name] = {
+                "ok": False,
+                "error": f"{type(exc).__name__}: {exc}"[:180],
+            }
 
+    result["success"] = secondary_ok
+    result["latency_ms"] = round((time.monotonic() - started) * 1000, 1)
+    if not secondary_ok:
+        result["error"] = "出口 IP 查询成功，但 Cloudflare 和 Google HTTPS 均不可访问"
+    session.close()
+    return result
 
 
 def enrich_network_metadata(results: list[dict]) -> None:
